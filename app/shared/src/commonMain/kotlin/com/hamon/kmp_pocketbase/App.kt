@@ -12,7 +12,6 @@ import com.hamon.kmp_pocketbase.demo.PocketBaseProvider
 import com.hamon.kmp_pocketbase.demo.Screen
 import com.hamon.kmp_pocketbase.demo.auth.AuthScreen
 import com.hamon.kmp_pocketbase.demo.chat.ChatScreen
-import com.hamon.kmp_pocketbase.demo.debug.LauncherDebugScreen
 import com.hamon.kmp_pocketbase.demo.posts.PostFormScreen
 import com.hamon.kmp_pocketbase.demo.posts.PostsListScreen
 import com.hamon.kmp_pocketbase.generated.UsersRecord
@@ -42,7 +41,6 @@ fun App() {
             Screen.Auth ->
                 AuthScreen(
                     onAuthenticate = { currentScreen = Screen.Posts },
-                    onOpenLauncherDebug = { currentScreen = Screen.LauncherDebug },
                 )
             Screen.Posts ->
                 PostsListScreen(
@@ -69,10 +67,6 @@ fun App() {
             Screen.Chat ->
                 ChatScreen(
                     onBack = { currentScreen = Screen.Posts },
-                )
-            Screen.LauncherDebug ->
-                LauncherDebugScreen(
-                    onBack = { currentScreen = Screen.Auth },
                 )
         }
     }

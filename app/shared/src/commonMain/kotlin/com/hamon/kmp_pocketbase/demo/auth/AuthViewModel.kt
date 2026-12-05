@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hamon.kmp_pocketbase.common.error.PocketBaseException
 import kotlinx.coroutines.launch
 
 internal sealed class AuthUiState {
@@ -68,4 +69,15 @@ internal class AuthViewModel(
     fun resetState() {
         uiState = AuthUiState.Idle
     }
+
+    fun onExternalSignIn() {
+        uiState = AuthUiState.Success
+    }
+
+    fun onExternalSignInError(error: PocketBaseException) {
+        uiState = externalSignInErrorMessage(error)?.let { AuthUiState.Error(it) } ?: AuthUiState.Idle
+    }
 }
+
+internal fun externalSignInErrorMessage(error: PocketBaseException): String? =
+    if (error.isCancelled) null else error.message.ifBlank { "Sign in failed" }
