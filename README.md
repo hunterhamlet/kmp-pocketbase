@@ -736,7 +736,7 @@ pluginManagement {
 ```kotlin
 // build.gradle.kts (your KMP module)
 plugins {
-    id("com.hamon.kmp-pocketbase.codegen") version "0.1.0-alpha03"
+    id("com.hamon.kmp-pocketbase.codegen") version "0.1.0-alpha04"
 }
 
 pocketbaseCodegen {
