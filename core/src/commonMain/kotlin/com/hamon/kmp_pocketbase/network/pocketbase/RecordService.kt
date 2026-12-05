@@ -1,10 +1,13 @@
 package com.hamon.kmp_pocketbase.network.pocketbase
 
+import com.hamon.kmp_pocketbase.api.auth.OAuth2Auth
 import com.hamon.kmp_pocketbase.api.auth.OtpAuth
+import com.hamon.kmp_pocketbase.internal.auth.OAuth2AuthService
 import com.hamon.kmp_pocketbase.internal.auth.OtpAuthService
 import com.hamon.kmp_pocketbase.internal.http.PocketBaseRequests
 import com.hamon.kmp_pocketbase.internal.http.PocketBaseResponses
 import com.hamon.kmp_pocketbase.internal.http.pocketBaseCall
+import com.hamon.kmp_pocketbase.internal.realtime.SseOAuth2RedirectListener
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.AuthResponse
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.RecordModel
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.ResultList
@@ -53,6 +56,16 @@ class RecordService internal constructor(
     val otp: OtpAuth by lazy {
         OtpAuthService(
             requests = PocketBaseRequests(client, responses),
+            collectionUrl = "$baseUrl/api/collections/$collectionName",
+            authStore = authStore,
+        )
+    }
+
+    val oauth2: OAuth2Auth by lazy {
+        OAuth2AuthService(
+            requests = PocketBaseRequests(client, responses),
+            redirectListener = SseOAuth2RedirectListener(client, baseUrl),
+            baseUrl = baseUrl,
             collectionUrl = "$baseUrl/api/collections/$collectionName",
             authStore = authStore,
         )

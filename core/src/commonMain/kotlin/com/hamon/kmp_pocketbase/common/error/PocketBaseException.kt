@@ -7,4 +7,5 @@ class PocketBaseException(
     override val message: String,
     val data: JsonObject? = null,
     override val cause: Throwable? = null,
+    val isCancelled: Boolean = false,
 ) : Exception(message, cause)

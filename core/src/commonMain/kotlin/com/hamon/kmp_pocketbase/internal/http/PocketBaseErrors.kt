@@ -24,7 +24,7 @@ internal suspend inline fun <T> pocketBaseCall(block: () -> T): T =
     }
 
 internal fun Throwable.toPocketBaseException(): PocketBaseException =
-    this as? PocketBaseException
+    generateSequence(this) { it.cause }.filterIsInstance<PocketBaseException>().firstOrNull()
         ?: PocketBaseException(
             status = NO_RESPONSE_STATUS,
             message = message ?: this::class.simpleName ?: "Unknown error",

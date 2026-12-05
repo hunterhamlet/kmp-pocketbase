@@ -364,6 +364,72 @@ val auth = users.otp.authWithOtp<UserProfile>(
 - On success the token and record are saved to the `AuthStore`, same as `authWithPassword`.
 - Errors are thrown as `PocketBaseException` (see [Error Handling](#error-handling)) — e.g. `400` invalid/expired OTP, `403` OTP disabled, `429` too many attempts.
 
+### Auth with OAuth2 (Google, Apple, …)
+
+Uses the PocketBase **all-in-one flow**: the SDK listens on the realtime `@oauth2` topic, so the app never handles redirects or deep links.
+
+**Server setup**
+
+1. PocketBase admin → **Collections → users → Options → OAuth2** → enable and add the provider (client id / secret).
+2. In the provider console (Google Cloud, Apple Developer…) register the redirect URL:
+   `https://your-pocketbase-host/api/oauth2-redirect`
+
+**Implement an `OAuth2Launcher`** — it shows the provider page in a system browser sheet (Custom Tabs, `ASWebAuthenticationSession`, browser window, popup…). Embedded WebViews are blocked by Google.
+
+```kotlin
+interface OAuth2Launcher {
+    suspend fun open(url: String)    // show the provider login page
+    suspend fun awaitDismissed()     // return when the user closes it
+    fun close()                      // called by the SDK when the flow ends
+}
+```
+
+**Sign in**
+
+```kotlin
+import com.hamon.kmp_pocketbase.api.auth.OAuth2Provider
+import com.hamon.kmp_pocketbase.api.auth.tryAuthWithOAuth2
+
+pb.collection("users").oauth2
+    .tryAuthWithOAuth2<UserProfile>(
+        provider = OAuth2Provider.GOOGLE,    // APPLE, or OAuth2Provider("github") for any other
+        launcher = launcher,
+        scopes = listOf("email"),            // optional
+        timeout = 5.minutes,                 // default
+    )
+    .onSuccess { auth ->
+        auth.token
+        auth.record.fields
+        auth.meta.isNew          // first login with this provider
+        auth.meta.avatarUrl
+        auth.meta.accessToken    // provider access token
+    }
+    .onFailure { error ->
+        val e = error as PocketBaseException
+        when {
+            e.isCancelled -> { /* user closed the sheet */ }
+            else -> println(e.message)   // timeout, provider error, API error…
+        }
+    }
+```
+
+The flow always ends: whichever comes first between the redirect code, the user closing the launcher, or the timeout wins, and the SDK calls `launcher.close()` and closes the realtime connection.
+
+**Other calls**
+
+```kotlin
+val methods = pb.collection("users").oauth2.listAuthMethods()   // enabled providers, password, otp, mfa
+methods.oauth2.providers.map { it.displayName }
+
+// Manual code exchange (if your app handles the redirect itself)
+pb.collection("users").oauth2.authWithOAuth2Code<UserProfile>(
+    provider = OAuth2Provider.GOOGLE,
+    code = code,
+    codeVerifier = provider.codeVerifier,
+    redirectUrl = "https://your-pocketbase-host/api/oauth2-redirect",
+)
+```
+
 ### Auth Store
 
 ```kotlin
@@ -405,6 +471,9 @@ val ids   = result.map { it.items.map { r -> r.id } }
 | `authRefresh` | `tryAuthRefresh` |
 | `otp.requestOtp` | `otp.tryRequestOtp` |
 | `otp.authWithOtp` | `otp.tryAuthWithOtp` |
+| `oauth2.listAuthMethods` | `oauth2.tryListAuthMethods` |
+| `oauth2.authWithOAuth2` | `oauth2.tryAuthWithOAuth2` |
+| `oauth2.authWithOAuth2Code` | `oauth2.tryAuthWithOAuth2Code` |
 | `createWithFiles` | `tryCreateWithFiles` |
 | `updateWithFiles` | `tryUpdateWithFiles` |
 
@@ -422,6 +491,7 @@ class PocketBaseException(
     val message: String,      // message returned by the PocketBase API
     val data: JsonObject?,    // per-field validation errors, when present
     val cause: Throwable?,    // original exception for network / parsing failures
+    val isCancelled: Boolean, // true when the user dismissed the OAuth2 flow
 )
 ```
 
@@ -432,6 +502,8 @@ class PocketBaseException(
 | `404` | Record or collection not found |
 | `429` | Rate limited |
 | `0` | No valid response: network error, timeout or invalid JSON (see `cause`) |
+
+`isCancelled` is `true` only when the user closes the OAuth2 launcher.
 
 ```kotlin
 try {
