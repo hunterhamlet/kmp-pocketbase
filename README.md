@@ -341,6 +341,95 @@ val auth = pb.collection("users").authRefresh<UserProfile>(
 )
 ```
 
+### Auth with OTP
+
+One-time password login by email. Enable it first in the PocketBase admin UI: **Collections → users → Options → OTP** (otherwise PocketBase returns `403`).
+
+```kotlin
+import com.hamon.kmp_pocketbase.api.auth.authWithOtp
+
+val users = pb.collection("users")
+
+// 1. Send the code to the user's email
+val request = users.otp.requestOtp("user@example.com")
+
+// 2. Authenticate with the code the user received
+val auth = users.otp.authWithOtp<UserProfile>(
+    otpId = request.otpId,
+    password = "123456",
+)
+```
+
+- `requestOtp` returns an `otpId` even if the email does not exist (PocketBase enumeration protection); the failure surfaces on `authWithOtp`.
+- On success the token and record are saved to the `AuthStore`, same as `authWithPassword`.
+- Errors are thrown as `PocketBaseException` (see [Error Handling](#error-handling)) — e.g. `400` invalid/expired OTP, `403` OTP disabled, `429` too many attempts.
+
+### Auth with OAuth2 (Google, Apple, …)
+
+Uses the PocketBase **all-in-one flow**: the SDK listens on the realtime `@oauth2` topic, so the app never handles redirects or deep links.
+
+**Server setup**
+
+1. PocketBase admin → **Collections → users → Options → OAuth2** → enable and add the provider (client id / secret).
+2. In the provider console (Google Cloud, Apple Developer…) register the redirect URL:
+   `https://your-pocketbase-host/api/oauth2-redirect`
+
+**Implement an `OAuth2Launcher`** — it shows the provider page in a system browser sheet (Custom Tabs, `ASWebAuthenticationSession`, browser window, popup…). Embedded WebViews are blocked by Google.
+
+```kotlin
+interface OAuth2Launcher {
+    suspend fun open(url: String)    // show the provider login page
+    suspend fun awaitDismissed()     // return when the user closes it
+    fun close()                      // called by the SDK when the flow ends
+}
+```
+
+**Sign in**
+
+```kotlin
+import com.hamon.kmp_pocketbase.api.auth.OAuth2Provider
+import com.hamon.kmp_pocketbase.api.auth.tryAuthWithOAuth2
+
+pb.collection("users").oauth2
+    .tryAuthWithOAuth2<UserProfile>(
+        provider = OAuth2Provider.GOOGLE,    // APPLE, or OAuth2Provider("github") for any other
+        launcher = launcher,
+        scopes = listOf("email"),            // optional
+        timeout = 5.minutes,                 // default
+    )
+    .onSuccess { auth ->
+        auth.token
+        auth.record.fields
+        auth.meta.isNew          // first login with this provider
+        auth.meta.avatarUrl
+        auth.meta.accessToken    // provider access token
+    }
+    .onFailure { error ->
+        val e = error as PocketBaseException
+        when {
+            e.isCancelled -> { /* user closed the sheet */ }
+            else -> println(e.message)   // timeout, provider error, API error…
+        }
+    }
+```
+
+The flow always ends: whichever comes first between the redirect code, the user closing the launcher, or the timeout wins, and the SDK calls `launcher.close()` and closes the realtime connection.
+
+**Other calls**
+
+```kotlin
+val methods = pb.collection("users").oauth2.listAuthMethods()   // enabled providers, password, otp, mfa
+methods.oauth2.providers.map { it.displayName }
+
+// Manual code exchange (if your app handles the redirect itself)
+pb.collection("users").oauth2.authWithOAuth2Code<UserProfile>(
+    provider = OAuth2Provider.GOOGLE,
+    code = code,
+    codeVerifier = provider.codeVerifier,
+    redirectUrl = "https://your-pocketbase-host/api/oauth2-redirect",
+)
+```
+
 ### Auth Store
 
 ```kotlin
@@ -380,8 +469,56 @@ val ids   = result.map { it.items.map { r -> r.id } }
 | `delete` | `tryDelete` |
 | `authWithPassword` | `tryAuthWithPassword` |
 | `authRefresh` | `tryAuthRefresh` |
+| `otp.requestOtp` | `otp.tryRequestOtp` |
+| `otp.authWithOtp` | `otp.tryAuthWithOtp` |
+| `oauth2.listAuthMethods` | `oauth2.tryListAuthMethods` |
+| `oauth2.authWithOAuth2` | `oauth2.tryAuthWithOAuth2` |
+| `oauth2.authWithOAuth2Code` | `oauth2.tryAuthWithOAuth2Code` |
 | `createWithFiles` | `tryCreateWithFiles` |
 | `updateWithFiles` | `tryUpdateWithFiles` |
+
+---
+
+## Error Handling
+
+Every SDK error is a `PocketBaseException` — HTTP errors, network failures and unexpected responses:
+
+```kotlin
+import com.hamon.kmp_pocketbase.common.error.PocketBaseException
+
+class PocketBaseException(
+    val status: Int,          // HTTP status, or 0 when there was no valid response
+    val message: String,      // message returned by the PocketBase API
+    val data: JsonObject?,    // per-field validation errors, when present
+    val cause: Throwable?,    // original exception for network / parsing failures
+    val isCancelled: Boolean, // true when the user dismissed the OAuth2 flow
+)
+```
+
+| `status` | Meaning |
+|---|---|
+| `400` | Validation failed — check `data` for field errors |
+| `401` / `403` | Missing or invalid auth / not allowed by collection rules |
+| `404` | Record or collection not found |
+| `429` | Rate limited |
+| `0` | No valid response: network error, timeout or invalid JSON (see `cause`) |
+
+`isCancelled` is `true` only when the user closes the OAuth2 launcher.
+
+```kotlin
+try {
+    pb.collection("posts").create<Post>(body)
+} catch (e: PocketBaseException) {
+    println("${e.status}: ${e.message}")
+    e.data?.get("title")   // {"code":"validation_required","message":"Missing required value."}
+}
+
+// try* variants return it inside Failure
+pb.collection("posts").tryDelete(id)
+    .onFailure { (it as PocketBaseException).message }
+```
+
+Realtime subscriptions emit `PocketBaseResult.Failure(PocketBaseException)` when the connection fails.
 
 ---
 
@@ -599,7 +736,7 @@ pluginManagement {
 ```kotlin
 // build.gradle.kts (your KMP module)
 plugins {
-    id("com.hamon.kmp-pocketbase.codegen") version "0.1.0-alpha03"
+    id("com.hamon.kmp-pocketbase.codegen") version "0.1.0-alpha04"
 }
 
 pocketbaseCodegen {

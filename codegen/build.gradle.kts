@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.hamon.kmp-pocketbase"
-version = "0.1.0-alpha03"
+version = "0.1.0-alpha04"
 
 kotlin {
     jvmToolchain(21)

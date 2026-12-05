@@ -124,6 +124,14 @@ internal class TypeMapperTest {
     }
 
     @Test
+    fun `select with maxSelect zero maps to single enum`() {
+        val result = mapper.map(field("select", name = "gender", required = true, maxSelect = 0), "profile")
+        assertNotNull(result)
+        assertEquals("ProfileGender", result.kotlinType)
+        assertFalse(result.isNullable)
+    }
+
+    @Test
     fun `relation single required maps to non-nullable String`() {
         val result = mapper.map(field("relation", required = true, maxSelect = 1, collectionId = "abc"), "video")
         assertNotNull(result)
@@ -149,6 +157,14 @@ internal class TypeMapperTest {
     }
 
     @Test
+    fun `relation with maxSelect zero maps to single String`() {
+        val result = mapper.map(field("relation", required = true, maxSelect = 0, collectionId = "abc"), "messages")
+        assertNotNull(result)
+        assertEquals("String", result.kotlinType)
+        assertFalse(result.isNullable)
+    }
+
+    @Test
     fun `file single maps to String`() {
         assertEquals("String", mapper.map(field("file", required = true, maxSelect = 1), "profile")?.kotlinType)
     }
@@ -159,6 +175,11 @@ internal class TypeMapperTest {
         assertNotNull(result)
         assertEquals("List<String>", result.kotlinType)
         assertEquals("emptyList()", result.defaultValue)
+    }
+
+    @Test
+    fun `file with maxSelect zero maps to single String`() {
+        assertEquals("String", mapper.map(field("file", required = true, maxSelect = 0), "profile")?.kotlinType)
     }
 
     @Test

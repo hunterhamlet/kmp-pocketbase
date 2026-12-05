@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "com.hamon"
-version = "0.1.0-alpha02"
+version = "0.1.0-alpha03"
 
 kotlin {
     compilerOptions {
