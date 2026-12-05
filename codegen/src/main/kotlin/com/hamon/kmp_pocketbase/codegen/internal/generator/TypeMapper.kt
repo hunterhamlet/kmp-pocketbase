@@ -31,7 +31,7 @@ internal class TypeMapper {
 
     private fun mapSelect(field: FieldSchema, collectionName: String): MappedType {
         val enumName = "${collectionName.toPascalCase()}${field.name.toPascalCase()}"
-        val isSingle = (field.maxSelect ?: 1) == 1
+        val isSingle = (field.maxSelect ?: 1) <= 1
         return if (isSingle) {
             MappedType(
                 kotlinType = enumName,
@@ -48,7 +48,7 @@ internal class TypeMapper {
     }
 
     private fun mapRelation(field: FieldSchema): MappedType {
-        val isSingle = (field.maxSelect ?: 1) == 1
+        val isSingle = (field.maxSelect ?: 1) <= 1
         return if (isSingle) {
             simple("String", field.required)
         } else {
@@ -57,7 +57,7 @@ internal class TypeMapper {
     }
 
     private fun mapFile(field: FieldSchema): MappedType {
-        val isSingle = (field.maxSelect ?: 1) == 1
+        val isSingle = (field.maxSelect ?: 1) <= 1
         return if (isSingle) {
             simple("String", field.required)
         } else {
