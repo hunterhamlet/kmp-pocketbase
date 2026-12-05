@@ -15,3 +15,15 @@ internal fun shouldNotifyOtpComplete(
     current: String,
     length: Int,
 ): Boolean = current != previous && isOtpComplete(current, length)
+
+internal const val OTP_MASK_CHARACTER = "•"
+
+internal fun otpCellText(
+    code: String,
+    index: Int,
+    masked: Boolean,
+): String {
+    val digit = code.getOrNull(index) ?: return ""
+    val isLastTyped = index == code.lastIndex
+    return if (masked && !isLastTyped) OTP_MASK_CHARACTER else digit.toString()
+}

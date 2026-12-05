@@ -59,4 +59,28 @@ class OtpCodeTest {
         assertEquals(8, OtpLength.Eight.digits)
         assertEquals(6, OtpLength.Six.digits)
     }
+
+    @Test
+    fun cellShowsDigitWhenNotMasked() {
+        assertEquals("1", otpCellText("123", 0, masked = false))
+        assertEquals("3", otpCellText("123", 2, masked = false))
+    }
+
+    @Test
+    fun maskedHidesAllButLastTypedDigit() {
+        assertEquals(OTP_MASK_CHARACTER, otpCellText("123", 0, masked = true))
+        assertEquals(OTP_MASK_CHARACTER, otpCellText("123", 1, masked = true))
+        assertEquals("3", otpCellText("123", 2, masked = true))
+    }
+
+    @Test
+    fun maskedShowsSingleDigitWhenOnlyOneTyped() {
+        assertEquals("7", otpCellText("7", 0, masked = true))
+    }
+
+    @Test
+    fun emptyCellHasNoText() {
+        assertEquals("", otpCellText("12", 2, masked = true))
+        assertEquals("", otpCellText("", 0, masked = false))
+    }
 }

@@ -94,6 +94,7 @@ internal fun OtpCodeInputPreview() {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(16.dp)) {
                 OtpCodeInput(code = "", onCodeChange = {}, onComplete = {})
                 OtpCodeInput(code = "1234", onCodeChange = {}, onComplete = {})
+                OtpCodeInput(code = "1234", onCodeChange = {}, onComplete = {}, masked = true)
                 OtpCodeInput(code = "123456", onCodeChange = {}, onComplete = {}, length = OtpLength.Six)
                 OtpCodeInput(
                     code = "123456",

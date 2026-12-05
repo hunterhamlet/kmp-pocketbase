@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.hamon.kmp_pocketbase.authui.internal.otpCellText
 import com.hamon.kmp_pocketbase.authui.internal.sanitizeOtpInput
 import com.hamon.kmp_pocketbase.authui.internal.shouldNotifyOtpComplete
 
@@ -41,6 +42,7 @@ fun OtpCodeInput(
     length: OtpLength = OtpLength.Eight,
     isError: Boolean = false,
     enabled: Boolean = true,
+    masked: Boolean = false,
 ) {
     BasicTextField(
         value = TextFieldValue(code, selection = TextRange(code.length)),
@@ -62,7 +64,7 @@ fun OtpCodeInput(
             ) {
                 repeat(length.digits) { index ->
                     OtpCell(
-                        digit = code.getOrNull(index),
+                        text = otpCellText(code, index, masked),
                         isFocused = enabled && index == code.length.coerceAtMost(length.digits - 1),
                         isError = isError,
                         modifier = Modifier.weight(1f),
@@ -75,7 +77,7 @@ fun OtpCodeInput(
 
 @Composable
 private fun OtpCell(
-    digit: Char?,
+    text: String,
     isFocused: Boolean,
     isError: Boolean,
     modifier: Modifier = Modifier,
@@ -95,7 +97,7 @@ private fun OtpCell(
                 .border(if (isFocused || isError) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp)),
     ) {
         Text(
-            text = digit?.toString().orEmpty(),
+            text = text,
             style = MaterialTheme.typography.headlineSmall,
             color = if (isError) colors.error else colors.onSurface,
         )
