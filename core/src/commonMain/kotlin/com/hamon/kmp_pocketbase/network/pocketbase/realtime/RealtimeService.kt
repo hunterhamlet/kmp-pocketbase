@@ -1,5 +1,7 @@
 package com.hamon.kmp_pocketbase.network.pocketbase.realtime
 
+import com.hamon.kmp_pocketbase.internal.http.throwIfError
+import com.hamon.kmp_pocketbase.internal.http.toPocketBaseException
 import com.hamon.kmp_pocketbase.network.pocketbase.AuthStore
 import com.hamon.kmp_pocketbase.network.pocketbase.PocketBaseResult
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.toRecordModel
@@ -58,7 +60,7 @@ internal class RealtimeService(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    send(PocketBaseResult.Failure(e))
+                    send(PocketBaseResult.Failure(e.toPocketBaseException()))
                     if (!autoReconnect || !isActive) break
                 }
                 if (!autoReconnect || !isActive) break
@@ -90,11 +92,12 @@ internal class RealtimeService(
         clientId: String,
         topic: String,
     ) {
-        client.post("$baseUrl/api/realtime") {
-            contentType(ContentType.Application.Json)
-            setBody(SubscribeRequest(clientId = clientId, subscriptions = listOf(topic)))
-            authStore.token?.let { header("Authorization", it) }
-        }
+        client
+            .post("$baseUrl/api/realtime") {
+                contentType(ContentType.Application.Json)
+                setBody(SubscribeRequest(clientId = clientId, subscriptions = listOf(topic)))
+                authStore.token?.let { header("Authorization", it) }
+            }.throwIfError()
     }
 
     @Suppress("SwallowedException", "TooGenericExceptionCaught")

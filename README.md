@@ -341,6 +341,29 @@ val auth = pb.collection("users").authRefresh<UserProfile>(
 )
 ```
 
+### Auth with OTP
+
+One-time password login by email. Enable it first in the PocketBase admin UI: **Collections → users → Options → OTP** (otherwise PocketBase returns `403`).
+
+```kotlin
+import com.hamon.kmp_pocketbase.api.auth.authWithOtp
+
+val users = pb.collection("users")
+
+// 1. Send the code to the user's email
+val request = users.otp.requestOtp("user@example.com")
+
+// 2. Authenticate with the code the user received
+val auth = users.otp.authWithOtp<UserProfile>(
+    otpId = request.otpId,
+    password = "123456",
+)
+```
+
+- `requestOtp` returns an `otpId` even if the email does not exist (PocketBase enumeration protection); the failure surfaces on `authWithOtp`.
+- On success the token and record are saved to the `AuthStore`, same as `authWithPassword`.
+- Errors are thrown as `PocketBaseException` (see [Error Handling](#error-handling)) — e.g. `400` invalid/expired OTP, `403` OTP disabled, `429` too many attempts.
+
 ### Auth Store
 
 ```kotlin
@@ -380,8 +403,50 @@ val ids   = result.map { it.items.map { r -> r.id } }
 | `delete` | `tryDelete` |
 | `authWithPassword` | `tryAuthWithPassword` |
 | `authRefresh` | `tryAuthRefresh` |
+| `otp.requestOtp` | `otp.tryRequestOtp` |
+| `otp.authWithOtp` | `otp.tryAuthWithOtp` |
 | `createWithFiles` | `tryCreateWithFiles` |
 | `updateWithFiles` | `tryUpdateWithFiles` |
+
+---
+
+## Error Handling
+
+Every SDK error is a `PocketBaseException` — HTTP errors, network failures and unexpected responses:
+
+```kotlin
+import com.hamon.kmp_pocketbase.common.error.PocketBaseException
+
+class PocketBaseException(
+    val status: Int,          // HTTP status, or 0 when there was no valid response
+    val message: String,      // message returned by the PocketBase API
+    val data: JsonObject?,    // per-field validation errors, when present
+    val cause: Throwable?,    // original exception for network / parsing failures
+)
+```
+
+| `status` | Meaning |
+|---|---|
+| `400` | Validation failed — check `data` for field errors |
+| `401` / `403` | Missing or invalid auth / not allowed by collection rules |
+| `404` | Record or collection not found |
+| `429` | Rate limited |
+| `0` | No valid response: network error, timeout or invalid JSON (see `cause`) |
+
+```kotlin
+try {
+    pb.collection("posts").create<Post>(body)
+} catch (e: PocketBaseException) {
+    println("${e.status}: ${e.message}")
+    e.data?.get("title")   // {"code":"validation_required","message":"Missing required value."}
+}
+
+// try* variants return it inside Failure
+pb.collection("posts").tryDelete(id)
+    .onFailure { (it as PocketBaseException).message }
+```
+
+Realtime subscriptions emit `PocketBaseResult.Failure(PocketBaseException)` when the connection fails.
 
 ---
 

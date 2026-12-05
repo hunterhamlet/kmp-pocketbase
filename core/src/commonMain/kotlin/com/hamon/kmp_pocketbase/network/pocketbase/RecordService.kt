@@ -1,5 +1,10 @@
 package com.hamon.kmp_pocketbase.network.pocketbase
 
+import com.hamon.kmp_pocketbase.api.auth.OtpAuth
+import com.hamon.kmp_pocketbase.internal.auth.OtpAuthService
+import com.hamon.kmp_pocketbase.internal.http.PocketBaseRequests
+import com.hamon.kmp_pocketbase.internal.http.PocketBaseResponses
+import com.hamon.kmp_pocketbase.internal.http.pocketBaseCall
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.AuthResponse
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.RecordModel
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.ResultList
@@ -19,7 +24,6 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -44,6 +48,15 @@ class RecordService internal constructor(
     private val realtime: RealtimeService,
 ) {
     private val baseRecordsUrl get() = "$baseUrl/api/collections/$collectionName/records"
+    private val responses = PocketBaseResponses(log, collectionName) { authStore.token }
+
+    val otp: OtpAuth by lazy {
+        OtpAuthService(
+            requests = PocketBaseRequests(client, responses),
+            collectionUrl = "$baseUrl/api/collections/$collectionName",
+            authStore = authStore,
+        )
+    }
 
     @PublishedApi
     internal suspend fun <T> getListInternal(
@@ -52,19 +65,21 @@ class RecordService internal constructor(
         query: QueryParams?,
         serializer: KSerializer<T>,
     ): ResultList<T> =
-        client
-            .get(baseRecordsUrl) {
-                url {
-                    parameters.append("page", page.toString())
-                    parameters.append("perPage", perPage.toString())
-                    query?.filter?.let { parameters.append("filter", it) }
-                    query?.sort?.let { parameters.append("sort", it) }
-                    query?.expand?.let { parameters.append("expand", it) }
-                    query?.fields?.let { parameters.append("fields", it) }
-                    if (query?.skipTotal == true) parameters.append("skipTotal", "1")
-                }
-                authStore.token?.let { header("Authorization", it) }
-            }.decodeAsResultList(serializer)
+        pocketBaseCall {
+            client
+                .get(baseRecordsUrl) {
+                    url {
+                        parameters.append("page", page.toString())
+                        parameters.append("perPage", perPage.toString())
+                        query?.filter?.let { parameters.append("filter", it) }
+                        query?.sort?.let { parameters.append("sort", it) }
+                        query?.expand?.let { parameters.append("expand", it) }
+                        query?.fields?.let { parameters.append("fields", it) }
+                        if (query?.skipTotal == true) parameters.append("skipTotal", "1")
+                    }
+                    authStore.token?.let { header("Authorization", it) }
+                }.decodeAsResultList(serializer)
+        }
 
     @Generated
     suspend inline fun <reified T> getList(
@@ -160,14 +175,16 @@ class RecordService internal constructor(
         fields: String?,
         serializer: KSerializer<T>,
     ): RecordModel<T> =
-        client
-            .get("$baseRecordsUrl/$id") {
-                url {
-                    expand?.let { parameters.append("expand", it) }
-                    fields?.let { parameters.append("fields", it) }
-                }
-                authStore.token?.let { header("Authorization", it) }
-            }.decodeAsRecord(serializer)
+        pocketBaseCall {
+            client
+                .get("$baseRecordsUrl/$id") {
+                    url {
+                        expand?.let { parameters.append("expand", it) }
+                        fields?.let { parameters.append("fields", it) }
+                    }
+                    authStore.token?.let { header("Authorization", it) }
+                }.decodeAsRecord(serializer)
+        }
 
     @Generated
     suspend inline fun <reified T> getOne(
@@ -211,12 +228,14 @@ class RecordService internal constructor(
         body: JsonObject,
         serializer: KSerializer<T>,
     ): RecordModel<T> =
-        client
-            .post(baseRecordsUrl) {
-                contentType(ContentType.Application.Json)
-                setBody(body)
-                authStore.token?.let { header("Authorization", it) }
-            }.decodeAsRecord(serializer, requestBody = body.toString())
+        pocketBaseCall {
+            client
+                .post(baseRecordsUrl) {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                    authStore.token?.let { header("Authorization", it) }
+                }.decodeAsRecord(serializer, requestBody = body.toString())
+        }
 
     @Generated
     suspend inline fun <reified T> create(body: JsonObject): RecordModel<T> = createInternal(body, serializer())
@@ -233,12 +252,14 @@ class RecordService internal constructor(
         body: JsonObject,
         serializer: KSerializer<T>,
     ): RecordModel<T> =
-        client
-            .patch("$baseRecordsUrl/$id") {
-                contentType(ContentType.Application.Json)
-                setBody(body)
-                authStore.token?.let { header("Authorization", it) }
-            }.decodeAsRecord(serializer, requestBody = body.toString())
+        pocketBaseCall {
+            client
+                .patch("$baseRecordsUrl/$id") {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                    authStore.token?.let { header("Authorization", it) }
+                }.decodeAsRecord(serializer, requestBody = body.toString())
+        }
 
     @Generated
     suspend inline fun <reified T> update(
@@ -256,23 +277,12 @@ class RecordService internal constructor(
     }
 
     suspend fun delete(id: String) {
-        val response =
-            client.delete("$baseRecordsUrl/$id") {
-                authStore.token?.let { header("Authorization", it) }
-            }
-        if (log.isEnabled()) {
-            log.log(
-                url =
-                    response.call.request.url
-                        .toString(),
-                collection = collectionName,
-                token = authStore.token,
-                requestHeaders = response.requestHeadersMap(),
-                requestBody = null,
-                status = "${response.status.value} ${response.status.description}",
-                responseHeaders = response.responseHeadersMap(),
-                responseBody = response.bodyAsText().ifEmpty { "(empty)" },
-            )
+        pocketBaseCall {
+            val response =
+                client.delete("$baseRecordsUrl/$id") {
+                    authStore.token?.let { header("Authorization", it) }
+                }
+            responses.readEmpty(response)
         }
     }
 
@@ -283,26 +293,27 @@ class RecordService internal constructor(
         identity: String,
         password: String,
         serializer: KSerializer<T>,
-    ): AuthResponse<T> {
-        val authUrl = "$baseUrl/api/collections/$collectionName/auth-with-password"
-        val payload =
-            buildJsonObject {
-                put("identity", identity)
-                put("password", password)
-            }
-        val jsonObject =
-            client
-                .post(authUrl) {
-                    contentType(ContentType.Application.Json)
-                    setBody(payload)
-                }.decodeAsJsonObject(requestBody = payload.toString())
-        val token = jsonObject["token"]?.jsonPrimitive?.content ?: ""
-        val record =
-            jsonObject["record"]?.jsonObject?.toRecordModel(serializer)
-                ?: error("missing record in auth response")
-        authStore.save(token, record)
-        return AuthResponse(token = token, record = record)
-    }
+    ): AuthResponse<T> =
+        pocketBaseCall {
+            val authUrl = "$baseUrl/api/collections/$collectionName/auth-with-password"
+            val payload =
+                buildJsonObject {
+                    put("identity", identity)
+                    put("password", password)
+                }
+            val jsonObject =
+                client
+                    .post(authUrl) {
+                        contentType(ContentType.Application.Json)
+                        setBody(payload)
+                    }.decodeAsJsonObject(requestBody = payload.toString())
+            val token = jsonObject["token"]?.jsonPrimitive?.content ?: ""
+            val record =
+                jsonObject["record"]?.jsonObject?.toRecordModel(serializer)
+                    ?: error("missing record in auth response")
+            authStore.save(token, record)
+            AuthResponse(token = token, record = record)
+        }
 
     @Generated
     suspend inline fun <reified T> authWithPassword(
@@ -326,17 +337,19 @@ class RecordService internal constructor(
         onProgress: ((Float) -> Unit)?,
         serializer: KSerializer<T>,
     ): RecordModel<T> =
-        client
-            .post(baseRecordsUrl) {
-                setBody(buildMultipartBody(body, files))
-                authStore.token?.let { header("Authorization", it) }
-                if (onProgress != null) {
-                    onUpload { sent, total ->
-                        val t = total ?: return@onUpload
-                        if (t > 0) onProgress(sent.toFloat() / t.toFloat())
+        pocketBaseCall {
+            client
+                .post(baseRecordsUrl) {
+                    setBody(buildMultipartBody(body, files))
+                    authStore.token?.let { header("Authorization", it) }
+                    if (onProgress != null) {
+                        onUpload { sent, total ->
+                            val t = total ?: return@onUpload
+                            if (t > 0) onProgress(sent.toFloat() / t.toFloat())
+                        }
                     }
-                }
-            }.decodeAsRecord(serializer)
+                }.decodeAsRecord(serializer)
+        }
 
     @Generated
     suspend inline fun <reified T> createWithFiles(
@@ -363,17 +376,19 @@ class RecordService internal constructor(
         onProgress: ((Float) -> Unit)?,
         serializer: KSerializer<T>,
     ): RecordModel<T> =
-        client
-            .patch("$baseRecordsUrl/$id") {
-                setBody(buildMultipartBody(body, files))
-                authStore.token?.let { header("Authorization", it) }
-                if (onProgress != null) {
-                    onUpload { sent, total ->
-                        val t = total ?: return@onUpload
-                        if (t > 0) onProgress(sent.toFloat() / t.toFloat())
+        pocketBaseCall {
+            client
+                .patch("$baseRecordsUrl/$id") {
+                    setBody(buildMultipartBody(body, files))
+                    authStore.token?.let { header("Authorization", it) }
+                    if (onProgress != null) {
+                        onUpload { sent, total ->
+                            val t = total ?: return@onUpload
+                            if (t > 0) onProgress(sent.toFloat() / t.toFloat())
+                        }
                     }
-                }
-            }.decodeAsRecord(serializer)
+                }.decodeAsRecord(serializer)
+        }
 
     @Generated
     suspend inline fun <reified T> updateWithFiles(
@@ -429,24 +444,25 @@ class RecordService internal constructor(
         expand: String?,
         fields: String?,
         serializer: KSerializer<T>,
-    ): AuthResponse<T> {
-        val refreshUrl = "$baseUrl/api/collections/$collectionName/auth-refresh"
-        val jsonObject =
-            client
-                .post(refreshUrl) {
-                    url {
-                        expand?.let { parameters.append("expand", it) }
-                        fields?.let { parameters.append("fields", it) }
-                    }
-                    authStore.token?.let { header("Authorization", it) }
-                }.decodeAsJsonObject()
-        val token = jsonObject["token"]?.jsonPrimitive?.content ?: ""
-        val record =
-            jsonObject["record"]?.jsonObject?.toRecordModel(serializer)
-                ?: error("missing record in auth-refresh response")
-        authStore.save(token, record)
-        return AuthResponse(token = token, record = record)
-    }
+    ): AuthResponse<T> =
+        pocketBaseCall {
+            val refreshUrl = "$baseUrl/api/collections/$collectionName/auth-refresh"
+            val jsonObject =
+                client
+                    .post(refreshUrl) {
+                        url {
+                            expand?.let { parameters.append("expand", it) }
+                            fields?.let { parameters.append("fields", it) }
+                        }
+                        authStore.token?.let { header("Authorization", it) }
+                    }.decodeAsJsonObject()
+            val token = jsonObject["token"]?.jsonPrimitive?.content ?: ""
+            val record =
+                jsonObject["record"]?.jsonObject?.toRecordModel(serializer)
+                    ?: error("missing record in auth-refresh response")
+            authStore.save(token, record)
+            AuthResponse(token = token, record = record)
+        }
 
     @Generated
     suspend inline fun <reified T> authRefresh(
@@ -484,69 +500,11 @@ class RecordService internal constructor(
     private suspend fun <T> HttpResponse.decodeAsRecord(
         serializer: KSerializer<T>,
         requestBody: String? = null,
-    ): RecordModel<T> {
-        if (!log.isEnabled()) return body<JsonObject>().toRecordModel(serializer)
-        val text = bodyAsText()
-        log.log(
-            url = call.request.url.toString(),
-            collection = collectionName,
-            token = authStore.token,
-            requestHeaders = requestHeadersMap(),
-            requestBody = requestBody,
-            status = "${status.value} ${status.description}",
-            responseHeaders = responseHeadersMap(),
-            responseBody = text,
-        )
-        return pocketBaseJson.decodeFromString<JsonObject>(text).toRecordModel(serializer)
-    }
+    ): RecordModel<T> = responses.readJson(this, requestBody).toRecordModel(serializer)
 
-    private suspend fun <T> HttpResponse.decodeAsResultList(serializer: KSerializer<T>): ResultList<T> {
-        if (!log.isEnabled()) return body<JsonObject>().toResultList(serializer)
-        val text = bodyAsText()
-        log.log(
-            url = call.request.url.toString(),
-            collection = collectionName,
-            token = authStore.token,
-            requestHeaders = requestHeadersMap(),
-            requestBody = null,
-            status = "${status.value} ${status.description}",
-            responseHeaders = responseHeadersMap(),
-            responseBody = text,
-        )
-        return pocketBaseJson.decodeFromString<JsonObject>(text).toResultList(serializer)
-    }
+    private suspend fun <T> HttpResponse.decodeAsResultList(serializer: KSerializer<T>): ResultList<T> =
+        responses.readJson(this).toResultList(serializer)
 
-    private suspend fun HttpResponse.decodeAsJsonObject(requestBody: String? = null): JsonObject {
-        if (!log.isEnabled()) return body()
-        val text = bodyAsText()
-        log.log(
-            url = call.request.url.toString(),
-            collection = collectionName,
-            token = authStore.token,
-            requestHeaders = requestHeadersMap(),
-            requestBody = requestBody,
-            status = "${status.value} ${status.description}",
-            responseHeaders = responseHeadersMap(),
-            responseBody = text,
-        )
-        return pocketBaseJson.decodeFromString(text)
-    }
-
-    private fun HttpResponse.requestHeadersMap(): Map<String, String>? =
-        if (log.level >= PocketBaseLogLevel.HEADERS) {
-            call.request.headers
-                .entries()
-                .associate { entry -> entry.key to entry.value.joinToString(", ") }
-        } else {
-            null
-        }
-
-    private fun HttpResponse.responseHeadersMap(): Map<String, String>? =
-        if (log.level >= PocketBaseLogLevel.HEADERS) {
-            headers
-                .entries()
-                .associate { entry -> entry.key to entry.value.joinToString(", ") }
-        } else {
-            null
-        }
+    private suspend fun HttpResponse.decodeAsJsonObject(requestBody: String? = null): JsonObject =
+        responses.readJson(this, requestBody)
 }
