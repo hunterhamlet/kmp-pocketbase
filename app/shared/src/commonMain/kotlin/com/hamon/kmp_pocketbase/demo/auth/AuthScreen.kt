@@ -30,7 +30,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hamon.kmp_pocketbase.demo.PocketBaseProvider
 
 @Composable
-internal fun AuthScreen(onAuthenticate: () -> Unit) {
+internal fun AuthScreen(
+    onAuthenticate: () -> Unit,
+    onOpenLauncherDebug: () -> Unit,
+) {
     val vm = viewModel { AuthViewModel(PocketBaseAuthRepository(PocketBaseProvider.instance)) }
     var tabIndex by remember { mutableIntStateOf(0) }
     val currentOnAuthenticate by rememberUpdatedState(onAuthenticate)
@@ -66,6 +69,9 @@ internal fun AuthScreen(onAuthenticate: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text(state.message, color = MaterialTheme.colorScheme.error)
         }
+
+        Spacer(Modifier.height(24.dp))
+        TextButton(onClick = onOpenLauncherDebug) { Text("Probar OAuth2 launcher (debug)") }
     }
 }
 

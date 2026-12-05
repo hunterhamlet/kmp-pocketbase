@@ -15,4 +15,6 @@ internal sealed class Screen {
     ) : Screen()
 
     object Chat : Screen()
+
+    object LauncherDebug : Screen()
 }
