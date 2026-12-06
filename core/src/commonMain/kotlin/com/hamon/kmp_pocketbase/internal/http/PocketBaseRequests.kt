@@ -1,5 +1,7 @@
 package com.hamon.kmp_pocketbase.internal.http
 
+import com.hamon.kmp_pocketbase.api.module.InternalPocketBaseApi
+import com.hamon.kmp_pocketbase.api.module.PocketBaseHttp
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -8,19 +10,20 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.json.JsonObject
 
+@OptIn(InternalPocketBaseApi::class)
 internal class PocketBaseRequests(
     private val client: HttpClient,
     private val responses: PocketBaseResponses,
-) {
-    suspend fun getJson(url: String): JsonObject =
+) : PocketBaseHttp {
+    override suspend fun getJson(url: String): JsonObject =
         pocketBaseCall {
             responses.readJson(client.get(url))
         }
 
-    suspend fun postJson(
+    override suspend fun postJson(
         url: String,
         payload: JsonObject,
-        loggedPayload: JsonObject = payload,
+        loggedPayload: JsonObject,
     ): JsonObject =
         pocketBaseCall {
             val response =

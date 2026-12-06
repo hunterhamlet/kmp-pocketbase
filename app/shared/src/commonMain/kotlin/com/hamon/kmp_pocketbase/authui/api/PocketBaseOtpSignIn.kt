@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.hamon.kmp_pocketbase.api.auth.otp
 import com.hamon.kmp_pocketbase.authui.internal.connected.OtpSignInController
 import com.hamon.kmp_pocketbase.authui.internal.connected.OtpSignInStep
 import com.hamon.kmp_pocketbase.common.error.PocketBaseException

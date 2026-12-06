@@ -7,17 +7,12 @@ import com.hamon.kmp_pocketbase.api.auth.OAuth2Launcher
 import com.hamon.kmp_pocketbase.api.auth.OAuth2Meta
 import com.hamon.kmp_pocketbase.api.auth.OAuth2Provider
 import com.hamon.kmp_pocketbase.api.auth.OAuth2ProviderInfo
+import com.hamon.kmp_pocketbase.api.module.PocketBaseModuleContext
+import com.hamon.kmp_pocketbase.api.module.decodeRecord
+import com.hamon.kmp_pocketbase.api.module.pocketBaseCall
+import com.hamon.kmp_pocketbase.api.module.pocketBaseResultOf
 import com.hamon.kmp_pocketbase.common.error.PocketBaseException
-import com.hamon.kmp_pocketbase.internal.http.NO_RESPONSE_STATUS
-import com.hamon.kmp_pocketbase.internal.http.PocketBaseRequests
-import com.hamon.kmp_pocketbase.internal.http.pocketBaseCall
-import com.hamon.kmp_pocketbase.internal.realtime.OAuth2Redirect
-import com.hamon.kmp_pocketbase.internal.realtime.OAuth2RedirectListener
-import com.hamon.kmp_pocketbase.network.pocketbase.AuthStore
 import com.hamon.kmp_pocketbase.network.pocketbase.PocketBaseResult
-import com.hamon.kmp_pocketbase.network.pocketbase.dto.toRecordModel
-import com.hamon.kmp_pocketbase.network.pocketbase.pocketBaseJson
-import com.hamon.kmp_pocketbase.network.pocketbase.safeSuspend
 import io.ktor.http.URLBuilder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -35,21 +30,18 @@ import kotlinx.serialization.json.put
 import kotlin.time.Duration
 
 internal class OAuth2AuthService(
-    private val requests: PocketBaseRequests,
+    private val context: PocketBaseModuleContext,
     private val redirectListener: OAuth2RedirectListener,
-    private val baseUrl: String,
-    private val collectionUrl: String,
-    private val authStore: AuthStore,
 ) : OAuth2Auth {
-    private val redirectUrl get() = "$baseUrl/api/oauth2-redirect"
+    private val redirectUrl get() = "${context.baseUrl}/api/oauth2-redirect"
 
     override suspend fun listAuthMethods(): AuthMethods =
         pocketBaseCall {
-            val json = requests.getJson("$collectionUrl/auth-methods")
-            pocketBaseJson.decodeFromJsonElement<AuthMethods>(json)
+            val json = context.http.getJson("${context.collectionUrl}/auth-methods")
+            authJson.decodeFromJsonElement<AuthMethods>(json)
         }
 
-    override suspend fun tryListAuthMethods(): PocketBaseResult<AuthMethods> = safeSuspend { listAuthMethods() }
+    override suspend fun tryListAuthMethods(): PocketBaseResult<AuthMethods> = pocketBaseResultOf { listAuthMethods() }
 
     override suspend fun <T> authWithOAuth2(
         provider: OAuth2Provider,
@@ -86,7 +78,7 @@ internal class OAuth2AuthService(
         timeout: Duration,
         serializer: KSerializer<T>,
     ): PocketBaseResult<OAuth2AuthResponse<T>> =
-        safeSuspend { authWithOAuth2(provider, launcher, scopes, createData, timeout, serializer) }
+        pocketBaseResultOf { authWithOAuth2(provider, launcher, scopes, createData, timeout, serializer) }
 
     override suspend fun <T> authWithOAuth2Code(
         provider: OAuth2Provider,
@@ -99,13 +91,13 @@ internal class OAuth2AuthService(
         pocketBaseCall {
             val payload = codeExchangePayload(provider, code, codeVerifier, redirectUrl, createData)
             val loggedPayload = codeExchangePayload(provider, REDACTED, REDACTED, redirectUrl, createData)
-            val json = requests.postJson("$collectionUrl/auth-with-oauth2", payload, loggedPayload)
+            val json = context.http.postJson("${context.collectionUrl}/auth-with-oauth2", payload, loggedPayload)
             val token = json["token"]?.jsonPrimitive?.content ?: error("missing token in auth-with-oauth2 response")
             val record =
-                json["record"]?.jsonObject?.toRecordModel(serializer)
+                json["record"]?.jsonObject?.decodeRecord(serializer)
                     ?: error("missing record in auth-with-oauth2 response")
-            val meta = json["meta"]?.let { pocketBaseJson.decodeFromJsonElement<OAuth2Meta>(it) } ?: OAuth2Meta()
-            authStore.save(token, record)
+            val meta = json["meta"]?.let { authJson.decodeFromJsonElement<OAuth2Meta>(it) } ?: OAuth2Meta()
+            context.saveAuth(token, record)
             OAuth2AuthResponse(token = token, record = record, meta = meta)
         }
 
@@ -117,7 +109,7 @@ internal class OAuth2AuthService(
         createData: JsonObject?,
         serializer: KSerializer<T>,
     ): PocketBaseResult<OAuth2AuthResponse<T>> =
-        safeSuspend { authWithOAuth2Code(provider, code, codeVerifier, redirectUrl, createData, serializer) }
+        pocketBaseResultOf { authWithOAuth2Code(provider, code, codeVerifier, redirectUrl, createData, serializer) }
 
     internal fun buildAuthUrl(
         providerInfo: OAuth2ProviderInfo,

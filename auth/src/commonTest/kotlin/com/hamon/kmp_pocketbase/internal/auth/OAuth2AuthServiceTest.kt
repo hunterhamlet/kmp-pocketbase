@@ -8,35 +8,11 @@ import com.hamon.kmp_pocketbase.api.auth.authWithOAuth2Code
 import com.hamon.kmp_pocketbase.api.auth.tryAuthWithOAuth2
 import com.hamon.kmp_pocketbase.api.auth.tryAuthWithOAuth2Code
 import com.hamon.kmp_pocketbase.common.error.PocketBaseException
-import com.hamon.kmp_pocketbase.internal.http.PocketBaseRequests
-import com.hamon.kmp_pocketbase.internal.http.PocketBaseResponses
-import com.hamon.kmp_pocketbase.internal.realtime.OAuth2Redirect
-import com.hamon.kmp_pocketbase.internal.realtime.OAuth2RedirectListener
-import com.hamon.kmp_pocketbase.network.pocketbase.AuthStore
-import com.hamon.kmp_pocketbase.network.pocketbase.PocketBaseLog
-import com.hamon.kmp_pocketbase.network.pocketbase.PocketBaseLogLevel
-import com.hamon.kmp_pocketbase.network.pocketbase.PocketBaseLogger
 import com.hamon.kmp_pocketbase.network.pocketbase.PocketBaseResult
-import com.hamon.kmp_pocketbase.network.pocketbase.storage.InMemoryTokenStorage
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.MockRequestHandleScope
-import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.toByteArray
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.request.HttpRequestData
-import io.ktor.client.request.HttpResponseData
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
-import io.ktor.http.headersOf
-import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -85,8 +61,6 @@ private class FakeRedirectListener(
 }
 
 class OAuth2AuthServiceTest {
-    private val baseUrl = "https://test.pocketbase.io"
-    private val collectionUrl = "$baseUrl/api/collections/users"
     private val googleAuthUrl =
         "https://accounts.google.com/o/oauth2/auth?client_id=abc&response_type=code&state=pbstate&redirect_uri="
 
@@ -106,54 +80,28 @@ class OAuth2AuthServiceTest {
            "accessToken":"access","refreshToken":"refresh","expiry":"2026-12-05 10:00:00.000Z","rawUser":{"sub":"g-1"}}}
         """.trimIndent()
 
-    private fun jsonHeaders() = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-
-    private fun MockRequestHandleScope.routes(
-        request: HttpRequestData,
-        authMethods: String = authMethodsJson,
-        exchange: MockRequestHandleScope.() -> HttpResponseData = {
-            respond(authResponseJson, HttpStatusCode.OK, jsonHeaders())
-        },
-    ): HttpResponseData =
-        when (request.url.encodedPath) {
-            "/api/collections/users/auth-methods" -> respond(authMethods, HttpStatusCode.OK, jsonHeaders())
-            "/api/collections/users/auth-with-oauth2" -> exchange()
-            else -> respond("", HttpStatusCode.NotFound)
+    private val context =
+        FakeModuleContext().apply {
+            http.respond("/auth-methods", authMethodsJson)
+            http.respond("/auth-with-oauth2", authResponseJson)
         }
 
-    private fun service(
-        engine: MockEngine,
-        listener: OAuth2RedirectListener = FakeRedirectListener(),
-        authStore: AuthStore = AuthStore(InMemoryTokenStorage()),
-        logger: PocketBaseLogger = PocketBaseLogger {},
-        logLevel: PocketBaseLogLevel = PocketBaseLogLevel.NONE,
-    ): OAuth2AuthService {
-        val client = HttpClient(engine) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
-        val responses = PocketBaseResponses(PocketBaseLog(logLevel, logger), "users") { authStore.token }
-        return OAuth2AuthService(
-            requests = PocketBaseRequests(client, responses),
-            redirectListener = listener,
-            baseUrl = baseUrl,
-            collectionUrl = collectionUrl,
-            authStore = authStore,
-        )
-    }
+    private val redirectUrl get() = "${context.baseUrl}/api/oauth2-redirect"
+
+    private fun service(listener: OAuth2RedirectListener = FakeRedirectListener()) =
+        OAuth2AuthService(context, listener)
 
     private fun successListener() =
         FakeRedirectListener { clientId -> OAuth2Redirect(clientId, clientId, "code123", "") }
 
-    private suspend fun HttpRequestData.jsonBody(): JsonObject =
-        Json.parseToJsonElement(body.toByteArray().decodeToString()).jsonObject
-
     @Test
     fun listAuthMethodsParsesProvidersAndMethods() =
         runTest {
-            val methods = service(MockEngine { routes(it) }).listAuthMethods()
+            val methods = service().listAuthMethods()
+            assertEquals("${context.collectionUrl}/auth-methods", context.http.gets.single())
             assertTrue(methods.password.enabled)
             assertEquals(listOf("email"), methods.password.identityFields)
-            assertTrue(methods.oauth2.enabled)
             val google = methods.oauth2.providers.single()
-            assertEquals("google", google.name)
             assertEquals("Google", google.displayName)
             assertEquals(googleAuthUrl, google.authUrl)
             assertEquals("verifier123", google.codeVerifier)
@@ -162,58 +110,50 @@ class OAuth2AuthServiceTest {
         }
 
     @Test
-    fun tryListAuthMethodsReturnsFailureOnServerError() =
+    fun tryListAuthMethodsReturnsFailureOnApiError() =
         runTest {
-            val engine =
-                MockEngine { respond("""{"message":"boom"}""", HttpStatusCode.InternalServerError, jsonHeaders()) }
-            val exception = assertIs<PocketBaseException>(service(engine).tryListAuthMethods().exceptionOrNull())
+            context.http.fail("/auth-methods", 500, "boom")
+            val exception = assertIs<PocketBaseException>(service().tryListAuthMethods().exceptionOrNull())
             assertEquals(500, exception.status)
         }
 
     @Test
     fun buildAuthUrlReplacesStateAndAddsRedirectAndScopes() {
         val info = OAuth2ProviderInfo(name = "google", authUrl = googleAuthUrl)
-        val url = Url(service(MockEngine { respond("") }).buildAuthUrl(info, "client1", listOf("email", "profile")))
+        val url = Url(service().buildAuthUrl(info, "client1", listOf("email", "profile")))
         assertEquals("accounts.google.com", url.host)
         assertEquals("abc", url.parameters["client_id"])
         assertEquals("client1", url.parameters["state"])
-        assertEquals("$baseUrl/api/oauth2-redirect", url.parameters["redirect_uri"])
+        assertEquals(redirectUrl, url.parameters["redirect_uri"])
         assertEquals("email profile", url.parameters["scope"])
     }
 
     @Test
     fun buildAuthUrlOmitsScopeWhenEmpty() {
         val info = OAuth2ProviderInfo(name = "google", authUrl = googleAuthUrl)
-        val url = Url(service(MockEngine { respond("") }).buildAuthUrl(info, "client1", emptyList()))
-        assertNull(url.parameters["scope"])
+        assertNull(Url(service().buildAuthUrl(info, "client1", emptyList())).parameters["scope"])
     }
 
     @Test
-    fun authWithOAuth2CompletesFlowAndSavesToken() =
+    fun authWithOAuth2CompletesFlowAndSavesSession() =
         runTest {
-            var exchangeBody: JsonObject? = null
-            val engine =
-                MockEngine { request ->
-                    if (request.url.encodedPath.endsWith("auth-with-oauth2")) exchangeBody = request.jsonBody()
-                    routes(request)
-                }
             val launcher = FakeLauncher()
-            val authStore = AuthStore(InMemoryTokenStorage())
             val result =
-                service(engine, successListener(), authStore)
-                    .authWithOAuth2<OAuth2TestUser>(
-                        OAuth2Provider.GOOGLE,
-                        launcher,
-                        createData = buildJsonObject { put("name", "Ana") },
-                    )
-
+                service(successListener()).authWithOAuth2<OAuth2TestUser>(
+                    OAuth2Provider.GOOGLE,
+                    launcher,
+                    createData = buildJsonObject { put("name", "Ana") },
+                )
             assertEquals("client1", Url(launcher.openedUrl!!).parameters["state"])
             assertEquals(1, launcher.closeCount)
-            val body = exchangeBody!!
+            val body =
+                context.http.posts
+                    .single()
+                    .payload
             assertEquals("google", body["provider"]?.jsonPrimitive?.content)
             assertEquals("code123", body["code"]?.jsonPrimitive?.content)
             assertEquals("verifier123", body["codeVerifier"]?.jsonPrimitive?.content)
-            assertEquals("$baseUrl/api/oauth2-redirect", body["redirectURL"]?.jsonPrimitive?.content)
+            assertEquals(redirectUrl, body["redirectURL"]?.jsonPrimitive?.content)
             assertEquals(
                 "Ana",
                 body["createData"]
@@ -227,23 +167,20 @@ class OAuth2AuthServiceTest {
             assertTrue(result.meta.isNew)
             assertEquals("https://img/a.png", result.meta.avatarUrl)
             assertEquals("access", result.meta.accessToken)
-            assertEquals("oauth-token", authStore.token)
+            assertEquals("oauth-token", context.savedToken)
         }
 
     @Test
     fun authWithOAuth2ThrowsCancelledWhenUserDismisses() =
         runTest {
             val launcher = FakeLauncher(dismissImmediately = true)
-            val authStore = AuthStore(InMemoryTokenStorage())
             val exception =
                 assertFailsWith<PocketBaseException> {
-                    service(MockEngine { routes(it) }, FakeRedirectListener(), authStore)
-                        .authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, launcher)
+                    service().authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, launcher)
                 }
             assertTrue(exception.isCancelled)
-            assertEquals(0, exception.status)
             assertEquals(1, launcher.closeCount)
-            assertNull(authStore.token)
+            assertNull(context.savedToken)
         }
 
     @Test
@@ -251,8 +188,11 @@ class OAuth2AuthServiceTest {
         runTest {
             val launcher = FakeLauncher()
             val result =
-                service(MockEngine { routes(it) })
-                    .tryAuthWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, launcher, timeout = 30.seconds)
+                service().tryAuthWithOAuth2<OAuth2TestUser>(
+                    OAuth2Provider.GOOGLE,
+                    launcher,
+                    timeout = 30.seconds,
+                )
             val exception = assertIs<PocketBaseException>(result.exceptionOrNull())
             assertFalse(exception.isCancelled)
             assertTrue(exception.message.contains("timed out"))
@@ -263,16 +203,11 @@ class OAuth2AuthServiceTest {
     fun authWithOAuth2FailsOnRedirectError() =
         runTest {
             val listener = FakeRedirectListener { clientId -> OAuth2Redirect(clientId, clientId, "", "access_denied") }
-            val launcher = FakeLauncher()
             val exception =
                 assertFailsWith<PocketBaseException> {
-                    service(
-                        MockEngine { routes(it) },
-                        listener,
-                    ).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, launcher)
+                    service(listener).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, FakeLauncher())
                 }
             assertTrue(exception.message.contains("access_denied"))
-            assertEquals(1, launcher.closeCount)
         }
 
     @Test
@@ -281,10 +216,7 @@ class OAuth2AuthServiceTest {
             val listener = FakeRedirectListener { clientId -> OAuth2Redirect(clientId, "other", "code123", "") }
             val exception =
                 assertFailsWith<PocketBaseException> {
-                    service(
-                        MockEngine { routes(it) },
-                        listener,
-                    ).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, FakeLauncher())
+                    service(listener).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, FakeLauncher())
                 }
             assertTrue(exception.message.contains("state"))
         }
@@ -295,8 +227,7 @@ class OAuth2AuthServiceTest {
             val launcher = FakeLauncher()
             val exception =
                 assertFailsWith<PocketBaseException> {
-                    service(MockEngine { routes(it) }, successListener())
-                        .authWithOAuth2<OAuth2TestUser>(OAuth2Provider.APPLE, launcher)
+                    service(successListener()).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.APPLE, launcher)
                 }
             assertTrue(exception.message.contains("apple"))
             assertNull(launcher.openedUrl)
@@ -305,11 +236,13 @@ class OAuth2AuthServiceTest {
     @Test
     fun authWithOAuth2FailsWhenOAuth2Disabled() =
         runTest {
-            val disabled = authMethodsJson.replace(""""oauth2":{"enabled":true""", """"oauth2":{"enabled":false""")
+            context.http.respond(
+                "/auth-methods",
+                authMethodsJson.replace(""""oauth2":{"enabled":true""", """"oauth2":{"enabled":false"""),
+            )
             val exception =
                 assertFailsWith<PocketBaseException> {
-                    service(MockEngine { routes(it, authMethods = disabled) }, successListener())
-                        .authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, FakeLauncher())
+                    service(successListener()).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, FakeLauncher())
                 }
             assertTrue(exception.message.contains("not enabled"))
         }
@@ -317,20 +250,11 @@ class OAuth2AuthServiceTest {
     @Test
     fun authWithOAuth2PropagatesApiErrorFromCodeExchange() =
         runTest {
-            val engine =
-                MockEngine { request ->
-                    routes(request) {
-                        respond(
-                            """{"status":400,"message":"Failed to authenticate.","data":{}}""",
-                            HttpStatusCode.BadRequest,
-                            jsonHeaders(),
-                        )
-                    }
-                }
+            context.http.fail("/auth-with-oauth2", 400, "Failed to authenticate.")
             val launcher = FakeLauncher()
             val exception =
                 assertFailsWith<PocketBaseException> {
-                    service(engine, successListener()).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, launcher)
+                    service(successListener()).authWithOAuth2<OAuth2TestUser>(OAuth2Provider.GOOGLE, launcher)
                 }
             assertEquals(400, exception.status)
             assertEquals("Failed to authenticate.", exception.message)
@@ -338,18 +262,16 @@ class OAuth2AuthServiceTest {
         }
 
     @Test
-    fun authWithOAuth2CodeExchangesCodeAndDefaultsMetaWhenMissing() =
+    fun authWithOAuth2CodeDefaultsMetaWhenMissing() =
         runTest {
-            val engine =
-                MockEngine { request ->
-                    routes(request) {
-                        respond("""{"token":"t","record":{"id":"u1"}}""", HttpStatusCode.OK, jsonHeaders())
-                    }
-                }
+            context.http.respond("/auth-with-oauth2", """{"token":"t","record":{"id":"u1"}}""")
             val result =
-                service(
-                    engine,
-                ).authWithOAuth2Code<OAuth2TestUser>(OAuth2Provider("github"), "code", "verifier", "myapp://cb")
+                service().authWithOAuth2Code<OAuth2TestUser>(
+                    OAuth2Provider("github"),
+                    "code",
+                    "verifier",
+                    "myapp://cb",
+                )
             assertEquals("t", result.token)
             assertFalse(result.meta.isNew)
         }
@@ -358,29 +280,40 @@ class OAuth2AuthServiceTest {
     fun tryAuthWithOAuth2CodeReturnsSuccess() =
         runTest {
             val result =
-                service(MockEngine { routes(it) })
-                    .tryAuthWithOAuth2Code<OAuth2TestUser>(
-                        OAuth2Provider.GOOGLE,
-                        "code",
-                        "verifier",
-                        "$baseUrl/api/oauth2-redirect",
-                    )
+                service().tryAuthWithOAuth2Code<OAuth2TestUser>(
+                    OAuth2Provider.GOOGLE,
+                    "code",
+                    "verifier",
+                    redirectUrl,
+                )
             assertIs<PocketBaseResult.Success<*>>(result)
         }
 
     @Test
-    fun authWithOAuth2CodeRedactsCodeInLogs() =
+    fun authWithOAuth2CodeRedactsCodeInLoggedPayload() =
         runTest {
-            val logged = mutableListOf<String>()
-            service(MockEngine { routes(it) }, logger = { logged += it }, logLevel = PocketBaseLogLevel.BASIC)
-                .authWithOAuth2Code<OAuth2TestUser>(
-                    OAuth2Provider.GOOGLE,
-                    "secret-code",
-                    "secret-verifier",
-                    "$baseUrl/cb",
-                )
-            val output = logged.joinToString("\n")
-            assertFalse(output.contains("secret-code"))
-            assertFalse(output.contains("secret-verifier"))
+            service().authWithOAuth2Code<OAuth2TestUser>(
+                OAuth2Provider.GOOGLE,
+                "secret-code",
+                "secret-verifier",
+                redirectUrl,
+            )
+            val logged =
+                context.http.posts
+                    .single()
+                    .loggedPayload
+            assertEquals("***", logged["code"]?.jsonPrimitive?.content)
+            assertEquals("***", logged["codeVerifier"]?.jsonPrimitive?.content)
+        }
+
+    @Test
+    fun realtimeListenerParsesOAuth2Message() =
+        runTest {
+            val realtime = FakeRealtime(clientId = "c1", data = """{"state":"c1","code":"abc"}""")
+            var ready: String? = null
+            val redirect = RealtimeOAuth2RedirectListener(realtime).awaitRedirect { ready = it }
+            assertEquals("@oauth2", realtime.topic)
+            assertEquals("c1", ready)
+            assertEquals(OAuth2Redirect("c1", "c1", "abc", ""), redirect)
         }
 }

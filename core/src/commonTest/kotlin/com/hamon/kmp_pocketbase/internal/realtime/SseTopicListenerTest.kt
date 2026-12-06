@@ -1,5 +1,7 @@
 package com.hamon.kmp_pocketbase.internal.realtime
 
+import com.hamon.kmp_pocketbase.api.module.InternalPocketBaseApi
+import com.hamon.kmp_pocketbase.api.module.RealtimeTopicMessage
 import com.hamon.kmp_pocketbase.common.error.PocketBaseException
 import com.hamon.kmp_pocketbase.internal.http.pocketBaseCall
 import io.ktor.client.HttpClient
@@ -55,7 +57,8 @@ private class SseTestEngine(
     }
 }
 
-class SseOAuth2RedirectListenerTest {
+@OptIn(InternalPocketBaseApi::class)
+class SseTopicListenerTest {
     private val baseUrl = "https://test.pocketbase.io"
     private val sseHeaders = headersOf(HttpHeaders.ContentType, "text/event-stream")
 
@@ -65,11 +68,14 @@ class SseOAuth2RedirectListenerTest {
         headers: Headers = Headers.Empty,
     ) = status to (body to headers)
 
+    private fun listener(engine: SseTestEngine) =
+        SseTopicListener(HttpClient(engine) { install(SSE) }, baseUrl) { null }
+
     private fun sseBody(vararg events: Pair<String, String>): String =
         events.joinToString("") { (name, data) -> "event: $name\ndata: $data\n\n" }
 
     @Test
-    fun awaitRedirectSubscribesNotifiesReadyAndReturnsCode() =
+    fun awaitMessageSubscribesNotifiesConnectedAndReturnsTopicData() =
         runTest {
             var subscribeBody: String? = null
             val engine =
@@ -90,12 +96,11 @@ class SseOAuth2RedirectListenerTest {
                     }
                 }
             var readyClientId: String? = null
-            val redirect =
-                SseOAuth2RedirectListener(HttpClient(engine) { install(SSE) }, baseUrl)
-                    .awaitRedirect { readyClientId = it }
+            val message =
+                listener(engine).awaitMessage("@oauth2") { readyClientId = it }
 
             assertEquals("c1", readyClientId)
-            assertEquals(OAuth2Redirect(clientId = "c1", state = "c1", code = "abc", error = ""), redirect)
+            assertEquals(RealtimeTopicMessage(clientId = "c1", data = """{"state":"c1","code":"abc"}"""), message)
             val body = Json.parseToJsonElement(subscribeBody!!).jsonObject
             assertEquals("c1", body["clientId"]?.jsonPrimitive?.content)
             assertEquals(
@@ -109,7 +114,7 @@ class SseOAuth2RedirectListenerTest {
         }
 
     @Test
-    fun awaitRedirectFailsWhenSubscribeIsRejected() =
+    fun awaitMessageFailsWhenSubscribeIsRejected() =
         runTest {
             val engine =
                 SseTestEngine { request ->
@@ -122,14 +127,14 @@ class SseOAuth2RedirectListenerTest {
             val exception =
                 assertFailsWith<PocketBaseException> {
                     pocketBaseCall {
-                        SseOAuth2RedirectListener(HttpClient(engine) { install(SSE) }, baseUrl).awaitRedirect {}
+                        listener(engine).awaitMessage("@oauth2") {}
                     }
                 }
             assertEquals(403, exception.status)
         }
 
     @Test
-    fun awaitRedirectFailsWhenStreamEndsWithoutRedirect() =
+    fun awaitMessageFailsWhenStreamEndsWithoutTopicMessage() =
         runTest {
             val engine =
                 SseTestEngine { request ->
@@ -142,7 +147,7 @@ class SseOAuth2RedirectListenerTest {
             val exception =
                 assertFailsWith<PocketBaseException> {
                     pocketBaseCall {
-                        SseOAuth2RedirectListener(HttpClient(engine) { install(SSE) }, baseUrl).awaitRedirect {}
+                        listener(engine).awaitMessage("@oauth2") {}
                     }
                 }
             assertEquals(0, exception.status)

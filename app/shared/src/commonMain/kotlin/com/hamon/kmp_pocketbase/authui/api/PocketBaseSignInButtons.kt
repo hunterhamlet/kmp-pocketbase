@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import com.hamon.kmp_pocketbase.api.auth.DEFAULT_OAUTH2_TIMEOUT
 import com.hamon.kmp_pocketbase.api.auth.OAuth2AuthResponse
 import com.hamon.kmp_pocketbase.api.auth.OAuth2Provider
+import com.hamon.kmp_pocketbase.api.auth.oauth2
 import com.hamon.kmp_pocketbase.authui.internal.connected.OAuth2SignInController
 import com.hamon.kmp_pocketbase.common.error.PocketBaseException
 import com.hamon.kmp_pocketbase.network.pocketbase.PocketBase

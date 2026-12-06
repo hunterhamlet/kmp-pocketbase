@@ -1,6 +1,6 @@
 package com.hamon.kmp_pocketbase.api.auth
 
-import com.hamon.kmp_pocketbase.network.pocketbase.Generated
+import com.hamon.kmp_pocketbase.internal.auth.Generated
 import com.hamon.kmp_pocketbase.network.pocketbase.PocketBaseResult
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.AuthResponse
 import kotlinx.serialization.KSerializer

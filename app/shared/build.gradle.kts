@@ -102,6 +102,7 @@ kotlin {
             )
             dependencies {
                 api(projects.core)
+                api(projects.auth)
                 implementation(libs.kotlinx.serializationJson)
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)

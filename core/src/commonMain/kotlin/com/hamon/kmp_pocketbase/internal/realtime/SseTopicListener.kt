@@ -1,9 +1,13 @@
 package com.hamon.kmp_pocketbase.internal.realtime
 
+import com.hamon.kmp_pocketbase.api.module.InternalPocketBaseApi
+import com.hamon.kmp_pocketbase.api.module.PocketBaseRealtime
+import com.hamon.kmp_pocketbase.api.module.RealtimeTopicMessage
 import com.hamon.kmp_pocketbase.internal.http.throwIfError
 import com.hamon.kmp_pocketbase.network.pocketbase.pocketBaseJson
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.sse.serverSentEvents
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -16,40 +20,27 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-internal data class OAuth2Redirect(
-    val clientId: String,
-    val state: String,
-    val code: String,
-    val error: String,
-)
-
-internal fun interface OAuth2RedirectListener {
-    suspend fun awaitRedirect(onReady: suspend (clientId: String) -> Unit): OAuth2Redirect
-}
-
 @Serializable
 private data class ConnectMessage(
     val clientId: String,
 )
 
-@Serializable
-private data class RedirectMessage(
-    val state: String = "",
-    val code: String = "",
-    val error: String = "",
-)
-
-internal class SseOAuth2RedirectListener(
+@OptIn(InternalPocketBaseApi::class)
+internal class SseTopicListener(
     private val client: HttpClient,
     private val baseUrl: String,
-) : OAuth2RedirectListener {
+    private val tokenProvider: () -> String?,
+) : PocketBaseRealtime {
     private val realtimeUrl get() = "$baseUrl/api/realtime"
 
-    override suspend fun awaitRedirect(onReady: suspend (clientId: String) -> Unit): OAuth2Redirect {
-        var redirect: OAuth2Redirect? = null
+    override suspend fun awaitMessage(
+        topic: String,
+        onConnected: suspend (clientId: String) -> Unit,
+    ): RealtimeTopicMessage {
+        var message: RealtimeTopicMessage? = null
         client.serverSentEvents(realtimeUrl) {
             var clientId: String? = null
-            redirect =
+            message =
                 incoming
                     .mapNotNull { event ->
                         val data = event.data?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -58,35 +49,39 @@ internal class SseOAuth2RedirectListener(
                             connectedClientId == null && event.event == CONNECT_EVENT -> {
                                 val id = pocketBaseJson.decodeFromString<ConnectMessage>(data).clientId
                                 clientId = id
-                                subscribe(id)
-                                onReady(id)
+                                subscribe(id, topic)
+                                onConnected(id)
                                 null
                             }
-                            connectedClientId != null && event.event == OAUTH2_TOPIC -> {
-                                val message = pocketBaseJson.decodeFromString<RedirectMessage>(data)
-                                OAuth2Redirect(connectedClientId, message.state, message.code, message.error)
-                            }
+                            connectedClientId != null && event.event == topic ->
+                                RealtimeTopicMessage(
+                                    connectedClientId,
+                                    data,
+                                )
                             else -> null
                         }
                     }.first()
         }
-        return redirect ?: error("realtime connection closed before the OAuth2 redirect")
+        return message ?: error("realtime connection closed before a \"$topic\" message arrived")
     }
 
-    private suspend fun subscribe(clientId: String) {
+    private suspend fun subscribe(
+        clientId: String,
+        topic: String,
+    ) {
         val payload =
             buildJsonObject {
                 put("clientId", clientId)
-                putJsonArray("subscriptions") { add(OAUTH2_TOPIC) }
+                putJsonArray("subscriptions") { add(topic) }
             }
         client
             .post(realtimeUrl) {
                 setBody(TextContent(payload.toString(), ContentType.Application.Json))
+                tokenProvider()?.let { header("Authorization", it) }
             }.throwIfError()
     }
 
     private companion object {
         const val CONNECT_EVENT = "PB_CONNECT"
-        const val OAUTH2_TOPIC = "@oauth2"
     }
 }
