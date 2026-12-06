@@ -76,6 +76,7 @@ dependencyResolutionManagement {
 dependencies {
     implementation("com.hamon:kmp-pocketbase:0.1.0-alpha04")         // core: HTTP, CRUD, realtime, password auth
     implementation("com.hamon:kmp-pocketbase-auth:0.1.0-alpha01")    // optional: OTP + OAuth2 (brings core transitively)
+    implementation("com.hamon:kmp-pocketbase-auth-ui:0.1.0-alpha01") // optional: ready-made Compose sign-in UI (brings auth + core)
 }
 ```
 
@@ -83,6 +84,7 @@ dependencies {
 |---|---|---|
 | `kmp-pocketbase` | Core SDK: client, CRUD, query DSL, realtime, files, `authWithPassword` / `authRefresh`, `AuthStore`, `PocketBaseException` | — |
 | `kmp-pocketbase-auth` | OTP and OAuth2 (`collection("users").otp` / `.oauth2`), `listAuthMethods` | `kmp-pocketbase` |
+| `kmp-pocketbase-auth-ui` | Compose Multiplatform sign-in UI: Google / Apple buttons, OTP flow, platform OAuth2 launchers | `kmp-pocketbase-auth` |
 
 Each artifact has its own version.
 
@@ -453,6 +455,46 @@ pb.authStore.model     // RecordModel<*>? — authenticated record
 
 pb.authStore.clear()   // removes token from memory and storage
 ```
+
+---
+
+## Auth UI (Compose Multiplatform)
+
+> Requires `kmp-pocketbase-auth-ui`. Works on Android, iOS, desktop (JVM) and web (JS / Wasm).
+
+Drop-in components that run the whole flow and only report the result:
+
+```kotlin
+import com.hamon.kmp_pocketbase.authui.api.*
+
+PocketBaseGoogleSignInButton<UserProfile>(
+    pocketBase = pb,
+    onSuccess = { auth -> /* OAuth2AuthResponse<UserProfile> */ },
+    onError = { error -> if (!error.isCancelled) showError(error.message) },
+    modifier = Modifier.fillMaxWidth(),
+)
+
+if (isApplePlatform) {   // iOS and macOS desktop
+    PocketBaseAppleSignInButton<UserProfile>(pocketBase = pb, onSuccess = { }, onError = { })
+}
+
+PocketBaseOtpSignIn<UserProfile>(
+    pocketBase = pb,
+    onSuccess = { auth -> },
+    onError = { },
+    length = OtpLength.Eight,          // or OtpLength.Six
+    texts = OtpSignInTexts(sendCode = "Enviar código" /* … */),
+)
+```
+
+| Component | What it does |
+|---|---|
+| `PocketBaseGoogleSignInButton` / `PocketBaseAppleSignInButton` | Official-guideline buttons that open the provider in a system sheet (Partial Custom Tab on Android, `ASWebAuthenticationSession` on iOS, browser on desktop, popup on web), with loading state and double-click guard |
+| `PocketBaseOtpSignIn` | Email step → code step with autofill, paste, show/hide, auto-submit, resend cooldown and inline API errors |
+| `GoogleSignInButton`, `AppleSignInButton`, `OtpCodeInput` | Visual-only building blocks if you run the flow yourself |
+| `rememberOAuth2Launcher()` | The platform launcher used by the buttons, for custom OAuth2 UIs |
+
+Common options: `collection = "users"`, `style`, `scopes`, `timeout = 5.minutes`. Each component also has a `KSerializer<T>` overload.
 
 ---
 

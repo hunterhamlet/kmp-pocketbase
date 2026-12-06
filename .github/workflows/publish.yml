@@ -10,6 +10,7 @@ on:
     paths:
       - 'core/build.gradle.kts'
       - 'auth/build.gradle.kts'
+      - 'auth-ui/build.gradle.kts'
 
 jobs:
   publish:
@@ -37,7 +38,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           status=0
-          for module in core auth; do
+          for module in core auth auth-ui; do
             echo "::group::Publishing :$module"
             exit_code=0
             output=$(./gradlew ":$module:publishAllPublicationsToGitHubPackagesRepository" 2>&1) || exit_code=$?

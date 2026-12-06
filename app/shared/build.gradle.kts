@@ -102,25 +102,19 @@ kotlin {
             )
             dependencies {
                 api(projects.core)
-                api(projects.auth)
+                api(projects.authUi)
                 implementation(libs.kotlinx.serializationJson)
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)
                 implementation(libs.compose.material3)
                 implementation(libs.compose.ui)
                 implementation(libs.compose.uiToolingPreview)
-                implementation(libs.compose.components.resources)
                 implementation(libs.androidx.lifecycle.viewmodelCompose)
                 implementation(libs.androidx.lifecycle.runtimeCompose)
             }
         }
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
-            implementation(libs.androidx.activity.compose)
-            implementation(libs.androidx.browser)
-        }
-        webMain.dependencies {
-            implementation(libs.kotlinx.browser)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -134,11 +128,6 @@ kotlin {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
-}
-
-compose.resources {
-    packageOfResClass = "com.hamon.kmp_pocketbase.authui.internal.resources"
-    publicResClass = false
 }
 
 pocketbaseCodegen {
