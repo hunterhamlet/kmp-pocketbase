@@ -1,5 +1,6 @@
 import io.gitlab.arturbosch.detekt.extensions.DetektExtension
 import org.jlleitschuh.gradle.ktlint.KtlintExtension
+import org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask
 
 plugins {
     // this is necessary to avoid the plugins to be loaded multiple times
@@ -40,6 +41,11 @@ subprojects {
             exclude("**/generated/**")
             include("**/*.kt", "**/*.kts")
         }
+    }
+
+    tasks.withType<BaseKtLintCheckTask>().configureEach {
+        exclude { it.file.invariantSeparatorsPath.contains("/build/generated/") }
+        mustRunAfter(tasks.matching { it.name == "generatePocketbaseModels" })
     }
 
     // Wire detekt into the standard `check` lifecycle.

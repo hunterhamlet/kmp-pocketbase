@@ -9,6 +9,8 @@ on:
       - 'v*.*.*'
     paths:
       - 'core/build.gradle.kts'
+      - 'auth/build.gradle.kts'
+      - 'auth-ui/build.gradle.kts'
 
 jobs:
   publish:
@@ -35,15 +37,19 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          output=$(./gradlew :core:publishAllPublicationsToGitHubPackagesRepository 2>&1)
-          exit_code=$?
-          echo "$output"
-          if [ $exit_code -ne 0 ]; then
-            if echo "$output" | grep -q "409\|Conflict"; then
-              echo ""
-              echo "⚠️  Publication skipped: this version is already published in GitHub Packages."
-              echo "    To release a new version, bump the version in core/build.gradle.kts."
-              exit 0
+          status=0
+          for module in core auth auth-ui; do
+            echo "::group::Publishing :$module"
+            exit_code=0
+            output=$(./gradlew ":$module:publishAllPublicationsToGitHubPackagesRepository" 2>&1) || exit_code=$?
+            echo "$output"
+            echo "::endgroup::"
+            if [ $exit_code -ne 0 ]; then
+              if echo "$output" | grep -q "409\|Conflict"; then
+                echo "⚠️  :$module skipped: its version is already published. Bump the version in $module/build.gradle.kts to release a new one."
+              else
+                status=$exit_code
+              fi
             fi
-            exit $exit_code
-          fi
+          done
+          exit $status

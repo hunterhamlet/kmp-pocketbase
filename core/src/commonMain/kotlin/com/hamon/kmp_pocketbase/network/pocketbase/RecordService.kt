@@ -1,13 +1,12 @@
 package com.hamon.kmp_pocketbase.network.pocketbase
 
-import com.hamon.kmp_pocketbase.api.auth.OAuth2Auth
-import com.hamon.kmp_pocketbase.api.auth.OtpAuth
-import com.hamon.kmp_pocketbase.internal.auth.OAuth2AuthService
-import com.hamon.kmp_pocketbase.internal.auth.OtpAuthService
+import com.hamon.kmp_pocketbase.api.module.InternalPocketBaseApi
+import com.hamon.kmp_pocketbase.api.module.PocketBaseModuleContext
 import com.hamon.kmp_pocketbase.internal.http.PocketBaseRequests
 import com.hamon.kmp_pocketbase.internal.http.PocketBaseResponses
 import com.hamon.kmp_pocketbase.internal.http.pocketBaseCall
-import com.hamon.kmp_pocketbase.internal.realtime.SseOAuth2RedirectListener
+import com.hamon.kmp_pocketbase.internal.module.RecordServiceModuleContext
+import com.hamon.kmp_pocketbase.internal.realtime.SseTopicListener
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.AuthResponse
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.RecordModel
 import com.hamon.kmp_pocketbase.network.pocketbase.dto.ResultList
@@ -53,20 +52,13 @@ class RecordService internal constructor(
     private val baseRecordsUrl get() = "$baseUrl/api/collections/$collectionName/records"
     private val responses = PocketBaseResponses(log, collectionName) { authStore.token }
 
-    val otp: OtpAuth by lazy {
-        OtpAuthService(
-            requests = PocketBaseRequests(client, responses),
-            collectionUrl = "$baseUrl/api/collections/$collectionName",
-            authStore = authStore,
-        )
-    }
-
-    val oauth2: OAuth2Auth by lazy {
-        OAuth2AuthService(
-            requests = PocketBaseRequests(client, responses),
-            redirectListener = SseOAuth2RedirectListener(client, baseUrl),
+    @InternalPocketBaseApi
+    val moduleContext: PocketBaseModuleContext by lazy {
+        RecordServiceModuleContext(
             baseUrl = baseUrl,
-            collectionUrl = "$baseUrl/api/collections/$collectionName",
+            collectionName = collectionName,
+            http = PocketBaseRequests(client, responses),
+            realtime = SseTopicListener(client, baseUrl) { authStore.token },
             authStore = authStore,
         )
     }
